@@ -1,0 +1,633 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Les Voyages de Maïna - Globe 3D & Carte HD</title>
+
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" />
+
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body { width: 100%; height: 100%; overflow: hidden; background: #020617; font-family: 'Segoe UI', system-ui, sans-serif; color: #fff; }
+
+    #globeViz, #map {
+      position: absolute; top: 0; left: 0; width: 100vw; height: 100vh;
+      transition: opacity 0.5s ease;
+    }
+    #globeViz { z-index: 1; }
+    #map { z-index: 2; opacity: 0; pointer-events: none; }
+
+    #map.active { opacity: 1; pointer-events: auto; }
+    #globeViz.hidden { opacity: 0; pointer-events: none; }
+
+    .header {
+      position: absolute; top: 15px; left: 20px;
+      z-index: 1000; background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(12px);
+      padding: 10px 22px; border-radius: 30px; border: 1px solid rgba(244, 63, 94, 0.4);
+      font-weight: 700; color: #f43f5e; font-size: 1.1rem;
+      box-shadow: 0 10px 25px rgba(0,0,0,0.6); pointer-events: none;
+      display: flex; align-items: center; gap: 8px;
+    }
+
+    .toolbar {
+      position: absolute; top: 15px; right: 20px; z-index: 1000;
+      display: flex; gap: 10px; flex-wrap: wrap;
+    }
+    .btn {
+      background: rgba(15, 23, 42, 0.85); backdrop-filter: blur(10px);
+      color: #fff; border: 1px solid rgba(255,255,255,0.2);
+      padding: 9px 16px; border-radius: 20px; font-weight: 600; cursor: pointer;
+      font-size: 0.88rem; transition: all 0.2s ease; display: flex; align-items: center; gap: 6px;
+    }
+    .btn:hover { background: #f43f5e; border-color: #f43f5e; box-shadow: 0 0 12px rgba(244,63,94,0.5); }
+    .btn-active { background: #f43f5e !important; border-color: #f43f5e !important; }
+    .view-toggle { background: rgba(244, 63, 94, 0.2); border-color: rgba(244, 63, 94, 0.5); }
+
+    .info-banner {
+      position: absolute; bottom: 20px; left: 50%; transform: translateX(-50%);
+      z-index: 1000; background: rgba(244, 63, 94, 0.9); color: white;
+      padding: 10px 20px; border-radius: 20px; font-weight: 600; font-size: 0.9rem;
+      box-shadow: 0 5px 20px rgba(244,63,94,0.4); display: none; pointer-events: none;
+    }
+
+    /* Liste déroulante des souvenirs */
+    .list-dropdown {
+      position: absolute; top: 62px; right: 20px; width: 320px; max-height: 70vh;
+      background: rgba(15, 23, 42, 0.95); backdrop-filter: blur(16px);
+      border: 1px solid rgba(244, 63, 94, 0.35); border-radius: 18px;
+      z-index: 1500; box-shadow: 0 15px 35px rgba(0,0,0,0.75);
+      overflow-y: auto; display: none; padding: 10px;
+    }
+    .list-dropdown.open { display: block; }
+    .list-header {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 6px 10px 10px; border-bottom: 1px solid rgba(255,255,255,0.1);
+      font-size: 0.85rem; color: #94a3b8; font-weight: 600;
+    }
+    .souvenir-item {
+      padding: 10px 12px; border-radius: 12px; cursor: pointer;
+      transition: background 0.2s ease; display: flex; flex-direction: column; gap: 3px;
+      margin-top: 4px;
+    }
+    .souvenir-item:hover {
+      background: rgba(244, 63, 94, 0.18);
+    }
+    .souvenir-item-title {
+      font-weight: 700; font-size: 0.92rem; color: #fff;
+      display: flex; align-items: center; gap: 6px;
+    }
+    .souvenir-item-meta {
+      font-size: 0.78rem; color: #94a3b8;
+    }
+    .list-empty {
+      padding: 18px 12px; text-align: center; color: #94a3b8; font-size: 0.85rem;
+    }
+
+    .panel {
+      position: absolute; top: 0; right: -420px; width: 380px; height: 100%;
+      background: rgba(15, 23, 42, 0.92); backdrop-filter: blur(16px);
+      z-index: 2000; transition: right 0.35s cubic-bezier(0.4, 0, 0.2, 1);
+      padding: 25px; box-shadow: -10px 0 30px rgba(0,0,0,0.8);
+      border-left: 1px solid rgba(255,255,255,0.1); overflow-y: auto;
+    }
+    .panel.open { right: 0; }
+    .close-btn { position: absolute; top: 15px; right: 15px; background: none; border: none; color: #94a3b8; font-size: 24px; cursor: pointer; }
+    .close-btn:hover { color: #fff; }
+
+    .panel img, .panel video {
+      width: 100%; border-radius: 12px; margin-top: 15px;
+      border: 1px solid rgba(255,255,255,0.15); box-shadow: 0 4px 15px rgba(0,0,0,0.5);
+    }
+
+    .panel-actions {
+      display: flex; gap: 10px; margin-top: 20px; padding-top: 15px;
+      border-top: 1px solid rgba(255,255,255,0.1);
+    }
+    .btn-action {
+      flex: 1; padding: 8px 12px; border-radius: 8px; border: none;
+      font-weight: 600; font-size: 0.85rem; cursor: pointer; transition: all 0.2s;
+    }
+    .btn-edit { background: rgba(255,255,255,0.1); color: #fff; }
+    .btn-edit:hover { background: rgba(255,255,255,0.2); }
+    .btn-delete { background: rgba(239, 68, 68, 0.2); color: #ef4444; border: 1px solid rgba(239, 68, 68, 0.3); }
+    .btn-delete:hover { background: #ef4444; color: #fff; }
+
+    .modal-overlay {
+      position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+      background: rgba(0, 0, 0, 0.7); backdrop-filter: blur(8px);
+      z-index: 3000; display: none; align-items: center; justify-content: center;
+    }
+    .modal-overlay.open { display: flex; }
+    .modal {
+      background: #0f172a; border: 1px solid rgba(244, 63, 94, 0.3);
+      width: 90%; max-width: 480px; padding: 25px; border-radius: 20px;
+      box-shadow: 0 20px 50px rgba(0,0,0,0.8); color: #fff; max-height: 92vh; overflow-y: auto;
+    }
+    .modal h3 { color: #f43f5e; margin-bottom: 18px; font-size: 1.2rem; }
+    .form-group { margin-bottom: 15px; }
+    .form-group label { display: block; font-size: 0.85rem; color: #94a3b8; margin-bottom: 6px; font-weight: 600; }
+    .form-group input, .form-group textarea {
+      width: 100%; background: #1e293b; border: 1px solid rgba(255,255,255,0.1);
+      border-radius: 10px; padding: 10px 14px; color: #fff; font-family: inherit; font-size: 0.9rem;
+    }
+    .form-group input:focus, .form-group textarea:focus { outline: none; border-color: #f43f5e; }
+    .modal-btns { display: flex; justify-content: flex-end; gap: 10px; margin-top: 20px; }
+    .btn-primary { background: #f43f5e; color: white; border: none; padding: 10px 20px; border-radius: 10px; font-weight: 600; cursor: pointer; }
+    .btn-secondary { background: transparent; color: #94a3b8; border: 1px solid rgba(255,255,255,0.1); padding: 10px 16px; border-radius: 10px; cursor: pointer; }
+
+    input[type="file"] { display: none; }
+    .file-label {
+      display: block; text-align: center; padding: 10px; background: #1e293b;
+      border: 1px dashed rgba(255,255,255,0.2); border-radius: 10px; cursor: pointer; font-size: 0.85rem; color: #cbd5e1;
+    }
+    .file-label:hover { border-color: #f43f5e; color: #fff; }
+
+    .custom-heart-marker {
+      display: flex; align-items: center; justify-content: center;
+    }
+  </style>
+
+  <script src="https://unpkg.com/three"></script>
+  <script src="https://unpkg.com/globe.gl"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+</head>
+<body>
+
+  <div class="header">🎄 Les Voyages de Maïna ✨</div>
+
+  <div class="toolbar">
+    <button id="list-btn" class="btn" onclick="toggleSouvenirsList(event)">📜 Liste des souvenirs</button>
+    <button id="add-btn" class="btn" onclick="openAddModal('', '')">➕ Ajouter un souvenir</button>
+    <button id="mode-btn" class="btn view-toggle" onclick="switchViewMode()">🔍 Passer en Vue Bâtiment HD</button>
+    <button class="btn" onclick="exportData()">💾 Exporter (.json)</button>
+    <button class="btn" onclick="document.getElementById('import-file').click()">📂 Importer</button>
+    <input type="file" id="import-file" accept=".json" style="display:none" onchange="importData(event)">
+  </div>
+
+  <div id="souvenirs-list" class="list-dropdown" onclick="event.stopPropagation()">
+    <div class="list-header">
+      <span>Mes souvenirs</span>
+      <span id="souvenirs-count">0</span>
+    </div>
+    <div id="souvenirs-list-items"></div>
+  </div>
+
+  <div id="info-banner" class="info-banner">📍 Cliquez sur un endroit pour placer un souvenir</div>
+
+  <div id="globeViz"></div>
+  <div id="map"></div>
+
+  <div id="panel" class="panel">
+    <button class="close-btn" onclick="closePanel()">&times;</button>
+    <h2 id="p-title" style="color: #f43f5e; margin-bottom: 6px; font-size: 1.4rem;"></h2>
+    <p id="p-date" style="color: #94a3b8; font-size: 0.85rem; margin-bottom: 15px; font-weight: 500;"></p>
+    <p id="p-desc" style="line-height: 1.6; font-size: 0.95rem; color: #e2e8f0;"></p>
+    <div id="p-media"></div>
+    <div class="panel-actions">
+      <button class="btn-action btn-edit" onclick="editCurrentSouvenir()">✏️ Modifier</button>
+      <button class="btn-action btn-delete" onclick="deleteCurrentSouvenir()">🗑️ Supprimer</button>
+    </div>
+  </div>
+
+  <div id="modal" class="modal-overlay">
+    <div class="modal">
+      <h3 id="modal-title">Nouveau souvenir</h3>
+      <form id="souvenir-form" onsubmit="saveSouvenir(event)">
+        <input type="hidden" id="s-id">
+        <input type="hidden" id="s-lat">
+        <input type="hidden" id="s-lng">
+
+        <div class="form-group">
+          <label>Adresse postale (ou cliquez sur le globe / la carte)</label>
+          <div style="display: flex; gap: 8px;">
+            <input type="text" id="s-address" placeholder="ex: 29 Rue de Rivoli, 75004 Paris">
+            <button type="button" class="btn-secondary" style="white-space: nowrap;" onclick="geocodeAddress()">📍 Localiser</button>
+          </div>
+          <small id="geocode-status" style="display: block; margin-top: 6px; color: #94a3b8; font-size: 0.78rem;"></small>
+        </div>
+
+        <div class="form-group">
+          <label>Titre du lieu / Voyage</label>
+          <input type="text" id="s-title" placeholder="ex: Hôtel romantisme Paris" required>
+        </div>
+
+        <div class="form-group">
+          <label>Date / Période</label>
+          <input type="text" id="s-date" placeholder="ex: Mai 2024" required>
+        </div>
+
+        <div class="form-group">
+          <label>Récit / Description</label>
+          <textarea id="s-desc" rows="3" placeholder="Anecdotes, moments forts..."></textarea>
+        </div>
+
+        <div class="form-group">
+          <label>Photo ou Vidéo</label>
+          <label class="file-label" for="s-file">📷 Choisir une photo depuis votre appareil</label>
+          <input type="file" id="s-file" accept="image/*,video/*" onchange="handleFileSelect(event)">
+          <input type="text" id="s-img-url" placeholder="Ou coller un lien d'image (http...)" style="margin-top: 8px;">
+        </div>
+
+        <div class="modal-btns">
+          <button type="button" class="btn-secondary" onclick="closeModal()">Annuler</button>
+          <button type="submit" class="btn-primary">Enregistrer</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <script>
+    window.process = window.process || { env: {} };
+
+    let souvenirs = JSON.parse(localStorage.getItem('maina_souvenirs')) || [
+      {
+        id: '1',
+        title: "Tour Eiffel - Paris",
+        lat: 48.8584,
+        lng: 2.2945,
+        date: "Mai 2024",
+        desc: "Vue imprenable depuis le sommet et pique-nique sur le Champ de Mars.",
+        img: "https://images.unsplash.com/photo-1502602898657-3e91760cbb34?w=600"
+      },
+      {
+        id: '2',
+        title: "Escale à Bali",
+        lat: -8.4095,
+        lng: 115.1889,
+        date: "Été 2023",
+        desc: "Couchers de soleil inoubliables et paysages magnifiques.",
+        img: "https://images.unsplash.com/photo-1537996194471-e657df975ab4?w=600"
+      }
+    ];
+
+    let currentMode = 'globe';
+    let addMode = false;
+    let selectedFileBase64 = '';
+    let currentActiveSouvenir = null;
+    let leafletMarkersMap = {};
+
+    const world = Globe()
+      (document.getElementById('globeViz'))
+      .globeImageUrl('https://unpkg.com/three-globe/example/img/earth-blue-marble.jpg')
+      .bumpImageUrl('https://unpkg.com/three-globe/example/img/earth-topology.png')
+      .backgroundImageUrl('https://unpkg.com/three-globe/example/img/night-sky.png')
+      .atmosphereColor('#f43f5e')
+      .atmosphereAltitude(0.15)
+      .htmlElementsData(souvenirs)
+      .htmlElement(d => {
+        const el = document.createElement('div');
+        el.innerHTML = '<div style="font-size: 28px; cursor: pointer; filter: drop-shadow(0 0 8px #f43f5e); transform: translate(-50%, -100%);">❤️</div>';
+        el.style.pointerEvents = 'auto';
+        el.onclick = (e) => {
+          e.stopPropagation();
+          showSouvenirDetails(d);
+        };
+        return el;
+      })
+      .onGlobeClick(({ lat, lng }) => {
+        if (addMode && currentMode === 'globe') {
+          openAddModal(lat, lng);
+          toggleAddMode();
+        }
+      });
+
+    world.controls().autoRotate = true;
+    world.controls().autoRotateSpeed = 0.4;
+
+    const leafletMap = L.map('map', {
+      center: [48.8584, 2.2945],
+      zoom: 15,
+      maxZoom: 20,
+      minZoom: 2
+    });
+
+    L.tileLayer('https://mt1.google.com/vt/lyrs=s&x={x}&y={y}&z={z}', {
+      maxZoom: 20,
+      maxNativeZoom: 20,
+      attribution: 'Google Maps'
+    }).addTo(leafletMap);
+
+    const heartIcon = L.divIcon({
+      html: '<div style="font-size: 32px; filter: drop-shadow(0 0 6px #f43f5e); cursor: pointer;">❤️</div>',
+      className: 'custom-heart-marker',
+      iconSize: [36, 36],
+      iconAnchor: [18, 18]
+    });
+
+    leafletMap.on('click', (e) => {
+      if (addMode && currentMode === 'map') {
+        openAddModal(e.latlng.lat, e.latlng.lng);
+        toggleAddMode();
+      }
+    });
+
+    function renderSouvenirsList() {
+      const container = document.getElementById('souvenirs-list-items');
+      const countEl = document.getElementById('souvenirs-count');
+      countEl.innerText = souvenirs.length;
+
+      if (!souvenirs.length) {
+        container.innerHTML = '<div class="list-empty">Aucun souvenir enregistré pour le moment.</div>';
+        return;
+      }
+
+      container.innerHTML = '';
+      souvenirs.forEach(item => {
+        const div = document.createElement('div');
+        div.className = 'souvenir-item';
+        div.innerHTML = `
+          <div class="souvenir-item-title">❤️ <span>${escapeHtml(item.title || 'Sans titre')}</span></div>
+          <div class="souvenir-item-meta">${escapeHtml(item.date || '')}${item.address ? ' • ' + escapeHtml(item.address) : ''}</div>
+        `;
+        div.onclick = () => {
+          closeSouvenirsList();
+          showSouvenirDetails(item);
+        };
+        container.appendChild(div);
+      });
+    }
+
+    function escapeHtml(str) {
+      return String(str)
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function toggleSouvenirsList(event) {
+      if (event) event.stopPropagation();
+      const dropdown = document.getElementById('souvenirs-list');
+      const btn = document.getElementById('list-btn');
+      const isOpen = dropdown.classList.contains('open');
+      if (isOpen) {
+        dropdown.classList.remove('open');
+        btn.classList.remove('btn-active');
+      } else {
+        renderSouvenirsList();
+        dropdown.classList.add('open');
+        btn.classList.add('btn-active');
+      }
+    }
+
+    function closeSouvenirsList() {
+      document.getElementById('souvenirs-list').classList.remove('open');
+      document.getElementById('list-btn').classList.remove('btn-active');
+    }
+
+    document.addEventListener('click', () => {
+      closeSouvenirsList();
+    });
+
+    function refreshAllViews() {
+      world.htmlElementsData([]);
+      world.htmlElementsData(souvenirs);
+
+      Object.values(leafletMarkersMap).forEach(m => leafletMap.removeLayer(m));
+      leafletMarkersMap = {};
+
+      souvenirs.forEach(item => {
+        const marker = L.marker([item.lat, item.lng], { icon: heartIcon }).addTo(leafletMap);
+        marker.on('click', (e) => {
+          L.DomEvent.stopPropagation(e);
+          showSouvenirDetails(item);
+        });
+        leafletMarkersMap[item.id] = marker;
+      });
+
+      renderSouvenirsList();
+      localStorage.setItem('maina_souvenirs', JSON.stringify(souvenirs));
+    }
+
+    function setViewMode(mode) {
+      const modeBtn = document.getElementById('mode-btn');
+      const globeDiv = document.getElementById('globeViz');
+      const mapDiv = document.getElementById('map');
+
+      currentMode = mode;
+      if (currentMode === 'map') {
+        globeDiv.classList.add('hidden');
+        mapDiv.classList.add('active');
+        modeBtn.innerText = "🌐 Passer au Globe 3D";
+        setTimeout(() => leafletMap.invalidateSize(), 300);
+      } else {
+        mapDiv.classList.remove('active');
+        globeDiv.classList.remove('hidden');
+        modeBtn.innerText = "🔍 Passer en Vue Bâtiment HD";
+      }
+    }
+
+    function switchViewMode() {
+      setViewMode(currentMode === 'globe' ? 'map' : 'globe');
+    }
+
+    function toggleAddMode() {
+      addMode = !addMode;
+      const btn = document.getElementById('add-btn');
+      const info = document.getElementById('info-banner');
+      if (addMode) {
+        btn.classList.add('btn-active');
+        info.style.display = 'block';
+      } else {
+        btn.classList.remove('btn-active');
+        info.style.display = 'none';
+      }
+    }
+
+    function showSouvenirDetails(d) {
+      currentActiveSouvenir = d;
+      document.getElementById('p-title').innerText = d.title;
+      document.getElementById('p-date').innerText = d.date;
+      document.getElementById('p-desc').innerText = d.desc;
+
+      const mediaBox = document.getElementById('p-media');
+      if (d.img) {
+        if (d.img.startsWith('data:video') || d.img.endsWith('.mp4')) {
+          mediaBox.innerHTML = `<video src="${d.img}" controls autoplay loop muted></video>`;
+        } else {
+          mediaBox.innerHTML = `<img src="${d.img}" alt="photo" />`;
+        }
+      } else {
+        mediaBox.innerHTML = '';
+      }
+
+      document.getElementById('panel').classList.add('open');
+
+      if (currentMode !== 'map') {
+        setViewMode('map');
+      }
+
+      leafletMap.flyTo([d.lat, d.lng], 18, { duration: 1.2 });
+    }
+
+    function closePanel() {
+      document.getElementById('panel').classList.remove('open');
+      currentActiveSouvenir = null;
+    }
+
+    function openAddModal(lat, lng) {
+      if (addMode) toggleAddMode();
+      closeSouvenirsList();
+      document.getElementById('modal-title').innerText = '➕ Nouveau souvenir';
+      document.getElementById('s-id').value = '';
+      document.getElementById('s-lat').value = lat !== '' ? lat : '';
+      document.getElementById('s-lng').value = lng !== '' ? lng : '';
+      document.getElementById('s-address').value = '';
+      document.getElementById('s-title').value = '';
+      document.getElementById('s-date').value = '';
+      document.getElementById('s-desc').value = '';
+      document.getElementById('s-img-url').value = '';
+      document.getElementById('geocode-status').innerText = '';
+      selectedFileBase64 = '';
+      document.getElementById('modal').classList.add('open');
+    }
+
+    function closeModal() {
+      document.getElementById('modal').classList.remove('open');
+    }
+
+    async function geocodeAddress() {
+      const query = document.getElementById('s-address').value.trim();
+      const statusEl = document.getElementById('geocode-status');
+      if (!query) {
+        statusEl.style.color = '#f87171';
+        statusEl.innerText = "Entrez une adresse postale.";
+        return false;
+      }
+      statusEl.style.color = '#94a3b8';
+      statusEl.innerText = "Recherche en cours...";
+      try {
+        const res = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(query)}`, {
+          headers: { 'Accept-Language': 'fr' }
+        });
+        const data = await res.json();
+        if (!data || !data.length) {
+          statusEl.style.color = '#f87171';
+          statusEl.innerText = "Adresse introuvable.";
+          return false;
+        }
+        const lat = parseFloat(data[0].lat);
+        const lng = parseFloat(data[0].lon);
+        document.getElementById('s-lat').value = lat;
+        document.getElementById('s-lng').value = lng;
+        if (!document.getElementById('s-title').value.trim()) {
+          document.getElementById('s-title').value = data[0].display_name.split(',')[0];
+        }
+        world.pointOfView({ lat, lng, altitude: 0.4 }, 800);
+        leafletMap.setView([lat, lng], 17);
+        statusEl.style.color = '#4ade80';
+        statusEl.innerText = `Localisé (${lat.toFixed(5)}, ${lng.toFixed(5)})`;
+        return true;
+      } catch (e) {
+        statusEl.style.color = '#f87171';
+        statusEl.innerText = "Erreur de géocodage.";
+        return false;
+      }
+    }
+
+    function handleFileSelect(event) {
+      const file = event.target.files[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = function(e) { selectedFileBase64 = e.target.result; };
+        reader.readAsDataURL(file);
+      }
+    }
+
+    async function saveSouvenir(event) {
+      event.preventDefault();
+      const id = document.getElementById('s-id').value;
+      const address = document.getElementById('s-address').value.trim();
+      let lat = parseFloat(document.getElementById('s-lat').value);
+      let lng = parseFloat(document.getElementById('s-lng').value);
+
+      if ((Number.isNaN(lat) || Number.isNaN(lng)) && address) {
+        const ok = await geocodeAddress();
+        if (!ok) return;
+        lat = parseFloat(document.getElementById('s-lat').value);
+        lng = parseFloat(document.getElementById('s-lng').value);
+      }
+
+      if (Number.isNaN(lat) || Number.isNaN(lng)) {
+        document.getElementById('geocode-status').style.color = '#f87171';
+        document.getElementById('geocode-status').innerText = "Localisez une adresse ou cliquez sur la carte.";
+        return;
+      }
+
+      const title = document.getElementById('s-title').value;
+      const date = document.getElementById('s-date').value;
+      const desc = document.getElementById('s-desc').value;
+      const imgUrl = document.getElementById('s-img-url').value;
+
+      const media = selectedFileBase64 || imgUrl || '';
+
+      if (id) {
+        const index = souvenirs.findIndex(s => s.id === id);
+        if (index !== -1) {
+          souvenirs[index] = { ...souvenirs[index], address, title, date, desc, img: media || souvenirs[index].img };
+        }
+      } else {
+        souvenirs.push({ id: Date.now().toString(), address, lat, lng, title, date, desc, img: media });
+      }
+
+      refreshAllViews();
+      closeModal();
+      closePanel();
+    }
+
+    function editCurrentSouvenir() {
+      if (!currentActiveSouvenir) return;
+      const d = currentActiveSouvenir;
+      document.getElementById('modal-title').innerText = '✏️ Modifier le souvenir';
+      document.getElementById('s-id').value = d.id;
+      document.getElementById('s-lat').value = d.lat;
+      document.getElementById('s-lng').value = d.lng;
+      document.getElementById('s-address').value = d.address || '';
+      document.getElementById('s-title').value = d.title;
+      document.getElementById('s-date').value = d.date;
+      document.getElementById('s-desc').value = d.desc;
+      document.getElementById('s-img-url').value = d.img && d.img.startsWith('http') ? d.img : '';
+      selectedFileBase64 = d.img && d.img.startsWith('data:') ? d.img : '';
+      document.getElementById('geocode-status').innerText = '';
+      document.getElementById('modal').classList.add('open');
+    }
+
+    function deleteCurrentSouvenir() {
+      if (!currentActiveSouvenir) return;
+      if (confirm(`Supprimer "${currentActiveSouvenir.title}" ?`)) {
+        souvenirs = souvenirs.filter(s => s.id !== currentActiveSouvenir.id);
+        refreshAllViews();
+        closePanel();
+      }
+    }
+
+    function exportData() {
+      const dataStr = "data:text/json;charset=utf-8," + encodeURIComponent(JSON.stringify(souvenirs, null, 2));
+      const downloadAnchor = document.createElement('a');
+      downloadAnchor.setAttribute("href", dataStr);
+      downloadAnchor.setAttribute("download", "souvenirs_maina.json");
+      document.body.appendChild(downloadAnchor);
+      downloadAnchor.click();
+      downloadAnchor.remove();
+    }
+
+    function importData(event) {
+      const file = event.target.files[0];
+      if (file) {
+        const reader = new FileReader();
+        reader.onload = function(e) {
+          try {
+            souvenirs = JSON.parse(e.target.result);
+            refreshAllViews();
+            alert("Souvenirs importés avec succès !");
+          } catch (err) { alert("Fichier JSON invalide."); }
+        };
+        reader.readAsText(file);
+      }
+    }
+
+    refreshAllViews();
+  </script>
+</body>
+</html>
